@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.2.2 — Translated mail readable under dark desktop themes
+- **Dark-mode readability fix**: On systems running a dark GTK theme
+  (KDE Breeze Dark, GNOME's dark preference, etc.), translated mails used
+  to switch to a dark background while the original mail stayed light —
+  hurting readability. The translator output is now wrapped in a minimal
+  HTML document with an explicit `color-scheme: light` and a white
+  background before being loaded into the message view, so the rendered
+  translation no longer falls through to WebKit's dark user-agent
+  stylesheet. Mails whose own design carries explicit styling
+  (e.g. dark-themed newsletters) keep their look — only mails with no
+  color hints of their own are affected. This was a long-standing
+  readability issue inherited from the upstream project; it was never
+  fixed there.
+
 ## 1.2.1 — Evolution 3.60 verified, optional CPU quantization
 - **Evolution 3.60.1 verified**: builds and runs unchanged against the
   3.60 series on Manjaro. No EUI / EUIManager API changes were needed

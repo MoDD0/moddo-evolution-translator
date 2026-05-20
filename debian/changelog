@@ -1,3 +1,17 @@
+moddo-evolution-translator (1.2.2-1) unstable; urgency=medium
+
+  * Bug fixes:
+    - Translated mail no longer flips to a dark background under dark
+      desktop themes. The plugin now wraps the translator output in a
+      minimal HTML document with an explicit `color-scheme: light` and
+      a white background, so e_web_view_load_string() no longer falls
+      back to WebKit's dark UA stylesheet. Mails with their own dark
+      design (e.g. dark-themed newsletters) keep their inline styling.
+      This was a long-standing readability issue inherited from the
+      upstream project — never fixed there.
+
+ -- MoDD0 <139858927+MoDD0@users.noreply.github.com>  Wed, 20 May 2026 00:00:00 +0000
+
 moddo-evolution-translator (1.2.1-1) unstable; urgency=medium
 
   * Compatibility:

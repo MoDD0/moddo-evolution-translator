@@ -99,6 +99,33 @@ get_current_uid (EMailDisplay *display)
  * INTERNAL HELPER FUNCTIONS
  * ============================================================================ */
 
+/* Wraps translator output in a minimal HTML document with explicit
+ * color-scheme so the rendered translation stays readable. Without this,
+ * e_web_view_load_string() loads the content raw and WebKit applies its
+ * user-agent stylesheet — which under a dark desktop theme picks a dark
+ * background, turning white emails black after translation. Evolution's
+ * regular formatter pipeline applies webview.css separately; load_string
+ * bypasses it. */
+static gchar *
+wrap_translated_for_webview (const gchar *html)
+{
+    return g_strdup_printf (
+        "<!DOCTYPE html>\n"
+        "<html>\n"
+        "<head>\n"
+        "<meta charset=\"utf-8\">\n"
+        "<meta name=\"color-scheme\" content=\"light\">\n"
+        "<style>\n"
+        ":root { color-scheme: light; }\n"
+        "html, body { background: #ffffff; color: #000000; }\n"
+        "body { padding: 8px; }\n"
+        "</style>\n"
+        "</head>\n"
+        "<body>%s</body>\n"
+        "</html>",
+        html ? html : "");
+}
+
 /**
  * apply_translation_internal:
  *
@@ -151,10 +178,13 @@ apply_translation_internal (EMailDisplay *display,
         }
     }
 
-    /* Load translated HTML into the web view FIRST — translated_html may
-     * point into s_translation_cache, and the insert below frees the old
-     * value.  e_web_view_load_string copies the string internally. */
-    e_web_view_load_string (E_WEB_VIEW (display), translated_html ? translated_html : "");
+    /* Wrap the raw translation in a minimal HTML document with explicit
+     * color-scheme: light so a dark desktop theme doesn't repaint the
+     * mail dark via WebKit's UA stylesheet (see wrap_translated_for_webview).
+     * Cache stores the unwrapped translation; wrap is idempotent across
+     * cache hits. */
+    g_autofree gchar *wrapped = wrap_translated_for_webview (translated_html);
+    e_web_view_load_string (E_WEB_VIEW (display), wrapped);
 
     /* Cache the translation by message UID */
     if (current_uid) {
@@ -164,8 +194,9 @@ apply_translation_internal (EMailDisplay *display,
     }
 
     if (verbose_logging) {
-        g_message ("[translate] Applied translated content (%zu bytes) to preview",
-                   translated_html ? strlen (translated_html) : 0UL);
+        g_message ("[translate] Applied translated content (%zu bytes raw, %zu bytes wrapped) to preview",
+                   translated_html ? strlen (translated_html) : 0UL,
+                   wrapped ? strlen (wrapped) : 0UL);
     }
 }
 

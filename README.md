@@ -8,7 +8,7 @@
 [![License](https://img.shields.io/badge/license-LGPL--2.1%2B-green.svg)](#license)
 [![Documentation](https://img.shields.io/badge/docs-complete-brightgreen.svg)](docs/USER_GUIDE.md)
 
-> 🆕 **Latest: v1.2.1** — Verified on **GNOME Evolution 3.60.1**, plus optional CPU quantization (`ARGOS_COMPUTE_TYPE=int8`) for 2–4× faster translation.
+> 🆕 **Latest: v1.2.2** — Dark-mode readability fix: translated mails no longer flip to a dark background under dark GTK themes (KDE Breeze Dark, GNOME dark preference). Previous release (v1.2.1) verified the plugin on **GNOME Evolution 3.60.1** and added optional CPU quantization (`ARGOS_COMPUTE_TYPE=int8`).
 > See the [release notes](https://github.com/MoDD0/moddo-evolution-translator/releases/latest) or the full [CHANGELOG](docs/CHANGELOG.md).
 
 > **Tested on Manjaro Linux with GNOME Evolution 3.58.3 and 3.60.1.**
@@ -40,7 +40,7 @@ This Evolution extension adds instant, privacy-preserving email translation dire
 > **No prebuilt packages yet.** All distros currently install via build-from-source.
 > Prebuilt `.deb` and an AUR package are on the roadmap (alongside our v1.5 release).
 > If you want a `.deb` locally, run `cd build && cpack -G DEB` after the build step
-> below — it'll produce `moddo-evolution-translator_1.2.1-1_<arch>.deb` you can
+> below — it'll produce `moddo-evolution-translator_1.2.2-1_<arch>.deb` you can
 > `apt install ./...`.
 
 #### Ubuntu / Debian
