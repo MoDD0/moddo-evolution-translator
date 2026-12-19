@@ -42,13 +42,55 @@ get_selected_message_body_html (EShellView *shell_view)
     return translate_get_selected_message_body_html_from_shell_view (shell_view);
 }
 
+/* Shows the provider's note about a finished translation (e.g. what it cost)
+ * as an info bar. A new note replaces the previous one, so the bars do not
+ * pile up when translating message after message. */
+static void
+show_translation_notice (EShellView *shell_view, const gchar *notice)
+{
+    static EAlert *last_alert = NULL; /* weak pointer */
+
+    if (last_alert) {
+        e_alert_response (last_alert, GTK_RESPONSE_CLOSE);
+        if (last_alert)
+            g_object_remove_weak_pointer (G_OBJECT (last_alert), (gpointer *) &last_alert);
+        last_alert = NULL;
+    }
+
+    if (!notice || !*notice)
+        return;
+
+    EShellContent *shell_content = e_shell_view_get_shell_content (shell_view);
+    EAlert *alert = e_alert_new ("system:simple-info", notice, NULL);
+    e_alert_sink_submit_alert (E_ALERT_SINK (shell_content), alert);
+    last_alert = alert;
+    g_object_add_weak_pointer (G_OBJECT (last_alert), (gpointer *) &last_alert);
+    g_object_unref (alert); /* the alert bar holds its own reference */
+}
+
+typedef struct {
+    EShellView *shell_view;          /* owned reference */
+    TranslateDomRequest *request;
+} TranslateJob;
+
+static void
+translate_job_free (TranslateJob *job)
+{
+    g_clear_object (&job->shell_view);
+    translate_dom_request_free (job->request);
+    g_free (job);
+}
+
+G_DEFINE_AUTOPTR_CLEANUP_FUNC (TranslateJob, translate_job_free)
+
 static void
 on_translate_finished (GObject      *source_object,
                        GAsyncResult *res,
                        gpointer      user_data)
 {
     TranslateProvider *provider = (TranslateProvider*)source_object;
-    EShellView *shell_view = E_SHELL_VIEW (user_data);
+    g_autoptr(TranslateJob) job = user_data;
+    EShellView *shell_view = job->shell_view;
     g_autofree gchar *translated = NULL;
     g_autoptr(GError) error = NULL;
 
@@ -63,7 +105,8 @@ on_translate_finished (GObject      *source_object,
         return;
     }
 
-    translate_dom_apply_to_shell_view (shell_view, translated);
+    translate_dom_request_finish (job->request, translated);
+    show_translation_notice (shell_view, translate_provider_get_notice (provider));
 }
 
 /* ============================================================================
@@ -97,11 +140,15 @@ do_translate_message (EShellView *shell_view)
         return;
     }
 
+    TranslateJob *job = g_new0 (TranslateJob, 1);
+    job->shell_view = g_object_ref (shell_view);
+    job->request = translate_dom_request_new (shell_view);
+
     EShellBackend *shell_backend = e_shell_view_get_shell_backend (shell_view);
     translate_common_translate_async_with_activity (body_html,
                                                      shell_backend,
                                                      on_translate_finished,
-                                                     shell_view);
+                                                     job);
 }
 
 static void

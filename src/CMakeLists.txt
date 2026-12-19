@@ -8,6 +8,8 @@ list(APPEND SOURCES
 	translate-browser-extension.c
 	translate-dom.h
 	translate-dom.c
+	translate-cache.h
+	translate-cache.c
 	translate-content.h
 	translate-content.c
 	translate-preferences.h

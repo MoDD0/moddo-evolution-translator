@@ -24,8 +24,10 @@ This Evolution extension adds one-click email translation directly within GNOME 
 
 - **One-Click Translation**: Translate emails directly from the toolbar, menu, or keyboard shortcut
 - **Toggle back instantly**: Press the shortcut (or click the toolbar button) again to restore the original
+- **Translations are remembered**: A message you leave translated opens translated next time, even after a restart, without a new request (and without paying again). Toggling back to the original keeps the translation for later; deleting the message deletes its translation
 - **Offline by default**: Uses local translation models (ArgosTranslate), no internet required, no data transmitted
 - **DeepL and LLM providers**: DeepL, Anthropic (Claude), OpenAI, OpenRouter, or any OpenAI-compatible endpoint (LM Studio, Ollama, vLLM, LiteLLM)
+- **OpenRouter cost and credit**: After each OpenRouter translation an info bar shows what it cost and how much credit is left (OpenRouter only for now — the other providers have no API for it)
 - **Keys in your keyring**: API keys are stored in the desktop keyring (GNOME Keyring, KWallet, KeePassXC), never in plain settings
 - **Toolbar button**: Translate icon appears next to Reply/Forward in the mail toolbar
 - **Custom keyboard shortcut**: Default `Alt+Shift+T`, fully configurable in Translate Settings
@@ -137,6 +139,7 @@ Tip: You can also set environment variables for development overrides:
 - **Offline by default**: With Argos Translate, translation happens locally and message content never leaves your machine
 - **Online providers are opt-in**: DeepL, LLM providers and the free online services send the message text to that provider; a local OpenAI-compatible endpoint (LM Studio, Ollama) keeps it on your machine
 - **Body Only**: Only email body is processed; headers, addresses, and attachments are never touched
+- **Translation cache on disk**: Translations are kept in `~/.cache/evolution-translate/` (readable only by you), unencrypted like Evolution's own mail cache. Entries go after 30 days, the oldest ones when the cache exceeds 100 MB, and a message's translations go when the message is deleted or moved out of its folder. Delete the directory to clear them all
 - **Keys in the keyring**: API keys are stored in the desktop keyring, not in GSettings; they reach the helper process through its environment, never on the command line
 - **No tracking**: No accounts of ours, no telemetry
 

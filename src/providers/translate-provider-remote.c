@@ -21,6 +21,7 @@
 struct _TranslateProviderRemote {
     GObject parent_instance;
     gchar *provider_id;
+    gchar *last_notice; /* set by translate_finish, see get_notice */
 };
 
 enum {
@@ -45,6 +46,20 @@ typedef struct {
     gboolean is_html;
 } RemoteJob;
 
+typedef struct {
+    gchar *translated;
+    gchar *notice; /* nullable */
+} RemoteResult;
+
+static void
+remote_result_free (gpointer ptr)
+{
+    RemoteResult *result = ptr;
+    g_free (result->translated);
+    g_free (result->notice);
+    g_free (result);
+}
+
 static void
 remote_job_free (gpointer ptr)
 {
@@ -67,8 +82,9 @@ tp_remote_get_name (gpointer self)
     return translate_utils_provider_display_name (TRANSLATE_PROVIDER_REMOTE (self)->provider_id);
 }
 
-/* Parses {"translated": ...} or {"error": ...}. Returns (transfer full) or NULL with @error. */
-static gchar *
+/* Parses {"translated": ..., "notice": ...} or {"error": ...}.
+ * Returns (transfer full) or NULL with @error. */
+static RemoteResult *
 parse_helper_output (const gchar *provider_id, const gchar *json, GError **error)
 {
     g_autoptr(JsonParser) parser = json_parser_new ();
@@ -102,7 +118,11 @@ parse_helper_output (const gchar *provider_id, const gchar *json, GError **error
                              "The translate helper returned no translation");
         return NULL;
     }
-    return g_strdup (translated);
+    RemoteResult *result = g_new0 (RemoteResult, 1);
+    result->translated = g_strdup (translated);
+    const gchar *notice = json_object_get_string_member_with_default (obj, "notice", NULL);
+    result->notice = notice && *notice ? g_strdup (notice) : NULL;
+    return result;
 }
 
 static void
@@ -162,12 +182,12 @@ remote_translate_thread (GTask        *task,
         return;
     }
 
-    gchar *translated = parse_helper_output (job->provider_id, out, &error);
-    if (!translated) {
+    RemoteResult *result = parse_helper_output (job->provider_id, out, &error);
+    if (!result) {
         g_task_return_error (task, error);
         return;
     }
-    g_task_return_pointer (task, translated, g_free);
+    g_task_return_pointer (task, result, remote_result_free);
 }
 
 static void
@@ -201,12 +221,24 @@ tp_remote_translate_finish (gpointer       self,
                             GError       **error)
 {
     g_return_val_if_fail (g_task_is_valid (res, self), FALSE);
-    gchar *ret = g_task_propagate_pointer (G_TASK (res), error);
+    TranslateProviderRemote *provider = TRANSLATE_PROVIDER_REMOTE (self);
+    g_clear_pointer (&provider->last_notice, g_free);
+
+    RemoteResult *result = g_task_propagate_pointer (G_TASK (res), error);
+    if (!result)
+        return FALSE;
+
+    provider->last_notice = g_steal_pointer (&result->notice);
     if (out_translated_html)
-        *out_translated_html = ret;
-    else
-        g_free (ret);
-    return ret != NULL;
+        *out_translated_html = g_steal_pointer (&result->translated);
+    remote_result_free (result);
+    return TRUE;
+}
+
+static const gchar *
+tp_remote_get_notice (gpointer self)
+{
+    return TRANSLATE_PROVIDER_REMOTE (self)->last_notice;
 }
 
 static void
@@ -216,6 +248,7 @@ translate_provider_iface_init (TranslateProviderInterface *iface)
     iface->translate_finish = tp_remote_translate_finish;
     iface->get_id = tp_remote_get_id;
     iface->get_name = tp_remote_get_name;
+    iface->get_notice = tp_remote_get_notice;
 }
 
 static void
@@ -249,6 +282,7 @@ static void
 tp_remote_finalize (GObject *object)
 {
     g_free (TRANSLATE_PROVIDER_REMOTE (object)->provider_id);
+    g_free (TRANSLATE_PROVIDER_REMOTE (object)->last_notice);
     G_OBJECT_CLASS (translate_provider_remote_parent_class)->finalize (object);
 }
 

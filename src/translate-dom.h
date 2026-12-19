@@ -5,25 +5,34 @@
 #define TRANSLATE_DOM_H
 
 #include <shell/e-shell-view.h>
+#include <mail/e-mail-reader.h>
 
 G_BEGIN_DECLS
 
-/* Apply translated HTML into the current preview pane. Placeholder implementation. */
-void translate_dom_apply_to_shell_view (EShellView *shell_view,
-                                        const gchar *translated_html);
+/* A translation request: remembers which message it was made for and with
+ * which provider/model/target, so the result is stored under that message and
+ * shown only if the user is still on it. */
+typedef struct _TranslateDomRequest TranslateDomRequest;
 
-/* Toggle back to original content (placeholder). */
+TranslateDomRequest *translate_dom_request_new        (EShellView *shell_view);
+TranslateDomRequest *translate_dom_request_new_reader (EMailReader *reader);
+void                 translate_dom_request_finish     (TranslateDomRequest *req,
+                                                       const gchar *translated_html);
+void                 translate_dom_request_free       (TranslateDomRequest *req);
+
+/* Toggle back to original content; the translation stays stored. */
 void translate_dom_restore_original (EShellView *shell_view);
 
 /* Returns TRUE if the current preview is showing a translated version. */
 gboolean translate_dom_is_translated (EShellView *shell_view);
 
 /* Reader variants for browser windows */
-void     translate_dom_apply_to_reader   (EMailReader *reader, const gchar *translated_html);
 void     translate_dom_restore_original_reader (EMailReader *reader);
 gboolean translate_dom_is_translated_reader (EMailReader *reader);
 
-/* Clear translation state if the displayed message has changed */
+/* Clear translation state if the displayed message has changed. Also starts
+ * watching the display, so a message left translated shows its stored
+ * translation when the user comes back to it. */
 void     translate_dom_clear_if_message_changed (EShellView *shell_view);
 void     translate_dom_clear_if_message_changed_reader (EMailReader *reader);
 

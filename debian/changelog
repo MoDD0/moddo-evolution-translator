@@ -7,12 +7,24 @@ moddo-evolution-translator (1.3.0-1) unstable; urgency=medium
       GNOME Keyring, KWallet, KeePassXC), never in GSettings.
     - Model picker loaded from the provider's API; editable system
       prompt shared by all LLM providers, with "Reset to default".
+    - OpenRouter: an info bar shows the cost of each translation and
+      the credit left.
     - Failed translations show an error bar in Evolution.
+  * Translation cache:
+    - Translations are kept on disk (~/.cache/evolution-translate/,
+      private to the user) per message, provider, model and target
+      language; a message left translated opens translated again,
+      also after a restart, without a new request.
+    - Toggling back to the original keeps the translation; deleting
+      a message deletes its translations; entries expire after 30 days
+      and the cache is capped at 100 MB.
   * Compatibility:
     - Builds on Evolution 3.62.1 / 3.62.2.
     - The module now carries a RUNPATH to Evolution's private library
       directory, so it loads regardless of module load order.
   * Bug fixes:
+    - A translation finishing after the user moved to another message
+      is no longer shown in that other message.
     - Helper scripts and GSettings schemas are taken from the install
       prefix; stale copies in /usr/share no longer shadow them.
     - Translated mail stays light under dark desktop themes even when

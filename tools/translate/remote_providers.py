@@ -9,6 +9,9 @@ The message is split into text segments (HTML text nodes, or lines of plain
 text). All segments go to the provider in as few requests as possible and the
 translations are put back in place, so the HTML structure is never touched.
 
+With OpenRouter the result also carries a "notice": the cost of the
+translation and the credit left, shown by the plugin as an info bar.
+
 Configuration comes from environment variables set by the Evolution plugin:
   TRANSLATE_API_KEY        API key (empty: the SDK's own lookup, e.g.
                            ANTHROPIC_API_KEY or an `ant auth login` profile)
@@ -20,7 +23,8 @@ Configuration comes from environment variables set by the Evolution plugin:
 import json
 import os
 import re
-from typing import Callable, List, Optional
+import urllib.request
+from typing import Callable, List, Optional, Tuple
 
 LLM_PROVIDERS = ("anthropic", "openai", "openrouter", "custom")
 REMOTE_PROVIDERS = LLM_PROVIDERS + ("deepl",)
@@ -263,7 +267,9 @@ TRANSLATIONS_SCHEMA = {
 }
 
 
-def _ask_anthropic(client, model: str, system: str, user: str) -> str:
+# Each _ask_* returns (response text, cost in USD or None when the API does not report it)
+
+def _ask_anthropic(client, model: str, system: str, user: str) -> Tuple[str, Optional[float]]:
     with client.messages.stream(
         model=model,
         max_tokens=64000,
@@ -279,22 +285,84 @@ def _ask_anthropic(client, model: str, system: str, user: str) -> str:
         raise TranslationError("The model declined to translate this message.")
     if response.stop_reason == "max_tokens":
         raise ValueError("response was cut off (max_tokens)")
-    return next((b.text for b in response.content if b.type == "text"), "")
+    return next((b.text for b in response.content if b.type == "text"), ""), None
 
 
-def _ask_openai(client, model: str, system: str, user: str) -> str:
+def _ask_openai(client, model: str, system: str, user: str,
+                extra_body: Optional[dict] = None) -> Tuple[str, Optional[float]]:
     import openai
     messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
     try:
         response = client.chat.completions.create(
-            model=model, messages=messages, response_format={"type": "json_object"})
+            model=model, messages=messages, response_format={"type": "json_object"},
+            extra_body=extra_body)
     except openai.BadRequestError:
         # Some OpenAI-compatible servers do not support response_format
-        response = client.chat.completions.create(model=model, messages=messages)
+        response = client.chat.completions.create(model=model, messages=messages,
+                                                  extra_body=extra_body)
     choice = response.choices[0]
     if choice.finish_reason == "length":
         raise ValueError("response was cut off (length limit)")
-    return choice.message.content or ""
+    # OpenRouter puts the credits actually charged into usage.cost
+    billed = getattr(response.usage, "model_extra", None) or {}
+    cost = billed.get("cost")
+    return choice.message.content or "", float(cost) if cost is not None else None
+
+
+def _ask_openrouter(client, model: str, system: str, user: str) -> Tuple[str, Optional[float]]:
+    return _ask_openai(client, model, system, user, extra_body={"usage": {"include": True}})
+
+
+# ---------------------------------------------------------------------------
+# OpenRouter: cost of the translation and credit left
+# ---------------------------------------------------------------------------
+
+def _openrouter_get(path: str, key: str) -> dict:
+    request = urllib.request.Request(OPENROUTER_BASE_URL + path, headers={
+        "Authorization": f"Bearer {key}", "X-Title": APP_NAME})
+    with urllib.request.urlopen(request, timeout=5) as response:
+        return json.load(response).get("data") or {}
+
+
+def _openrouter_credit_left(log: Callable[[str], None]) -> Tuple[Optional[float], Optional[float]]:
+    """Return (account credit left, key budget left) in USD; None where unknown."""
+    key = _api_key("OPENROUTER_API_KEY")
+    if not key:
+        return None, None
+    account = key_left = None
+    try:
+        data = _openrouter_get("/credits", key)
+        account = float(data["total_credits"]) - float(data["total_usage"])
+    except Exception as e:
+        # Organization keys may not read the account balance (403)
+        log(f"OpenRouter /credits: {e}")
+    try:
+        data = _openrouter_get("/key", key)
+        budget = data.get("effective_budget") or {}
+        left = budget.get("remaining_usd")
+        if left is None:
+            left = data.get("limit_remaining")
+        key_left = float(left) if left is not None else None
+    except Exception as e:
+        log(f"OpenRouter /key: {e}")
+    return account, key_left
+
+
+def _usd(value: float) -> str:
+    return f"${value:.4f}" if abs(value) < 0.01 else f"${value:.2f}"
+
+
+def _openrouter_notice(cost: Optional[float], log: Callable[[str], None]) -> Optional[str]:
+    account, key_left = _openrouter_credit_left(log)
+    parts = []
+    if cost is not None:
+        parts.append(f"this translation cost {_usd(cost)}")
+    if account is not None:
+        parts.append(f"credit left {_usd(account)}")
+    # Show the key's own budget only when it runs out before the account does
+    if key_left is not None and (account is None or key_left < account):
+        parts.append(f"key budget left {_usd(key_left)}")
+    return "OpenRouter: " + ", ".join(parts) + "." if parts else None
 
 
 def _friendly_error(provider: str, exc: Exception) -> TranslationError:
@@ -319,12 +387,13 @@ def _friendly_error(provider: str, exc: Exception) -> TranslationError:
     return TranslationError(f"{who}: {message}")
 
 
-def make_llm_batch_translator(provider: str, target: str,
-                              log: Callable[[str], None]) -> Callable[[List[str]], List[str]]:
+def make_llm_batch_translator(provider: str, target: str, log: Callable[[str], None],
+                              spent: Optional[dict] = None) -> Callable[[List[str]], List[str]]:
+    """@spent, when given, collects {"cost": USD} over all requests the API reports a cost for."""
     model = _model(provider)
     system = _system_prompt(target)
     client = _anthropic_client() if provider == "anthropic" else _openai_client(provider)
-    ask = _ask_anthropic if provider == "anthropic" else _ask_openai
+    ask = {"anthropic": _ask_anthropic, "openrouter": _ask_openrouter}.get(provider, _ask_openai)
     log(f"LLM provider {provider}, model {model}")
 
     def ask_ids(segments: List[str], ids: List[int]) -> dict:
@@ -332,7 +401,10 @@ def make_llm_batch_translator(provider: str, target: str,
                            "segments": [{"id": i, "text": segments[i]} for i in ids]},
                           ensure_ascii=False)
         try:
-            return _parse_translations(ask(client, model, system, user))
+            content, cost = ask(client, model, system, user)
+            if cost is not None and spent is not None:
+                spent["cost"] = spent.get("cost", 0.0) + cost
+            return _parse_translations(content)
         except (ValueError, json.JSONDecodeError) as e:
             log(f"Unusable response: {e}")
             return {}
@@ -391,11 +463,17 @@ def make_deepl_batch_translator(target: str, log: Callable[[str], None]):
 def translate_remote(text: str, target: str, provider: str, is_html: bool,
                      log: Callable[[str], None] = lambda _m: None) -> dict:
     try:
+        spent: dict = {}
         if provider == "deepl":
             batch = make_deepl_batch_translator(target, log)
         else:
-            batch = make_llm_batch_translator(provider, target, log)
-        return {"translated": translate_segments(text, is_html, batch, log)}
+            batch = make_llm_batch_translator(provider, target, log, spent)
+        result = {"translated": translate_segments(text, is_html, batch, log)}
+        if provider == "openrouter":
+            notice = _openrouter_notice(spent.get("cost"), log)
+            if notice:
+                result["notice"] = notice
+        return result
     except TranslationError as e:
         return {"error": str(e), "translated": text}
     except Exception as e:

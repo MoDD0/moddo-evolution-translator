@@ -37,14 +37,16 @@ on_translate_finished_browser (GObject *source_object,
                                gpointer user_data)
 {
     TranslateProvider *provider = (TranslateProvider*)source_object;
-    EMailReader *reader = E_MAIL_READER (user_data);
+    TranslateDomRequest *request = user_data;
     g_autofree gchar *translated = NULL;
     g_autoptr(GError) error = NULL;
     if (!translate_provider_translate_finish (provider, res, &translated, &error)) {
         g_warning ("Translate failed: %s", error ? error->message : "unknown error");
+        translate_dom_request_free (request);
         return;
     }
-    translate_dom_apply_to_reader (reader, translated);
+    translate_dom_request_finish (request, translated);
+    translate_dom_request_free (request);
 }
 
 /* ============================================================================
@@ -78,7 +80,7 @@ do_translate_browser (TranslateBrowserExtension *self)
     translate_common_translate_async_with_activity (body_html,
                                                      shell_backend,
                                                      on_translate_finished_browser,
-                                                     reader);
+                                                     translate_dom_request_new_reader (reader));
 }
 
 static void

@@ -32,6 +32,10 @@ struct _TranslateProviderInterface {
 
     const gchar* (*get_id)   (gpointer self);
     const gchar* (*get_name) (gpointer self);
+
+    /* Optional: a short note about the last finished translation (e.g. its
+     * cost), shown to the user as an info bar. NULL when there is none. */
+    const gchar* (*get_notice) (gpointer self);
 };
 
 /* Interface wrappers */
@@ -51,6 +55,7 @@ gboolean translate_provider_translate_finish (TranslateProvider *self,
 
 const gchar* translate_provider_get_id   (TranslateProvider *self);
 const gchar* translate_provider_get_name (TranslateProvider *self);
+const gchar* translate_provider_get_notice (TranslateProvider *self); /* nullable */
 
 /* Registry */
 void      translate_provider_register      (GType provider_type);

@@ -64,6 +64,14 @@ translate_provider_get_name (TranslateProvider *self)
     return iface->get_name ? iface->get_name (self) : NULL;
 }
 
+const gchar*
+translate_provider_get_notice (TranslateProvider *self)
+{
+    g_return_val_if_fail (TRANSLATE_IS_PROVIDER (self), NULL);
+    TranslateProviderInterface *iface = TRANSLATE_PROVIDER_GET_IFACE (self);
+    return iface->get_notice ? iface->get_notice (self) : NULL;
+}
+
 void
 translate_provider_register (GType provider_type)
 {

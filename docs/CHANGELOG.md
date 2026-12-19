@@ -12,6 +12,24 @@
 - **API keys in the desktop keyring**: stored through the same Secret
   Service store Evolution uses for account passwords (GNOME Keyring,
   KWallet, KeePassXC …), never in GSettings.
+- **OpenRouter cost and credit**: after each translation an info bar shows
+  what the translation cost (the credits OpenRouter actually charged) and how
+  much credit is left on the account, or on the key's own budget when that
+  runs out first. Other providers do not offer this: DeepL counts characters,
+  and Anthropic and OpenAI have no balance endpoint for regular API keys.
+- **Translations are remembered**: translations are kept on disk
+  (`~/.cache/evolution-translate/`, directory 0700, files 0600), one entry per
+  message with one translation per provider, model and target language.
+  A message left translated opens translated again, also after a restart,
+  without a new request. Toggling back to the original no longer throws the
+  translation away; the message then opens in the original until you press
+  Translate again, which shows the stored translation instantly. Another
+  provider or model translates anew. Deleting a message (or moving it to
+  another folder) deletes its translations; entries go after 30 days, the
+  oldest ones above 100 MB.
+- **Fix**: a translation that finished after you had already moved to another
+  message was shown in (and attributed to) that other message. It is now
+  stored under the message it was made for and shown only there.
 - **Visible errors**: a failed translation (invalid key, unknown model,
   unreachable endpoint) now shows an error bar in Evolution instead of
   failing silently.

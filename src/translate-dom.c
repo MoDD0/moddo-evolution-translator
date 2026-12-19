@@ -6,7 +6,8 @@
  * - Applying translated HTML to the display
  * - Restoring original messages
  * - Detecting message changes to clear stale translations
- * - Caching translations so returning to a message re-applies them
+ * - Keeping translations in the disk cache (translate-cache.c) and showing
+ *   them again when the user returns to a message left translated
  */
 
 #ifdef HAVE_CONFIG_H
@@ -22,19 +23,18 @@
 #include <e-util/e-util.h>
 
 #include "translate-dom.h"
+#include "translate-cache.h"
 
 /* Internal state structure to track original message */
 typedef struct {
     EMailPartList *original_part_list;
     CamelMimeMessage *original_message;
     gchar *original_message_uid;
+    gchar *message_key;        /* translate-cache key, NULL without a folder */
 } DomState;
 
 /* Global state table: EMailDisplay* → DomState* */
 static GHashTable *s_states;
-
-/* Translation cache: message_uid (gchar*) → translated_html (gchar*) */
-static GHashTable *s_translation_cache;
 
 /* Free a DomState structure */
 static void
@@ -45,6 +45,7 @@ free_dom_state (gpointer data)
         g_clear_object (&st->original_part_list);
         g_clear_object (&st->original_message);
         g_free (st->original_message_uid);
+        g_free (st->message_key);
         g_free (st);
     }
 }
@@ -54,14 +55,6 @@ ensure_state_table (void)
 {
     if (!s_states) {
         s_states = g_hash_table_new_full (g_direct_hash, g_direct_equal, NULL, free_dom_state);
-    }
-}
-
-static void
-ensure_translation_cache (void)
-{
-    if (!s_translation_cache) {
-        s_translation_cache = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, g_free);
     }
 }
 
@@ -93,6 +86,17 @@ get_current_uid (EMailDisplay *display)
 {
     EMailPartList *pl = e_mail_display_get_part_list (display);
     return pl ? e_mail_part_list_get_message_uid (pl) : NULL;
+}
+
+/* translate-cache key of the message in the display, NULL when it has none */
+static gchar *
+get_current_message_key (EMailDisplay *display)
+{
+    EMailPartList *pl = display ? e_mail_display_get_part_list (display) : NULL;
+    if (!pl)
+        return NULL;
+    return translate_cache_message_key (e_mail_part_list_get_folder (pl),
+                                        e_mail_part_list_get_message_uid (pl));
 }
 
 /* ============================================================================
@@ -152,18 +156,18 @@ wrap_translated_for_webview (const gchar *html)
 }
 
 /**
- * apply_translation_internal:
+ * show_translation_internal:
  *
- * Applies translated HTML to a display and caches the result.
+ * Shows translated HTML in a display and records the translated state.
  * Uses e_web_view_load_string() which fully replaces the web view content.
+ * Storing the translation is the caller's business (translate-cache).
  */
 static void
-apply_translation_internal (EMailDisplay *display,
-                            const gchar *translated_html,
-                            gboolean verbose_logging)
+show_translation_internal (EMailDisplay *display,
+                           const gchar *translated_html,
+                           gboolean verbose_logging)
 {
     ensure_state_table ();
-    ensure_translation_cache ();
     if (!display) return;
 
     EMailPartList *current_part_list = e_mail_display_get_part_list (display);
@@ -195,6 +199,7 @@ apply_translation_internal (EMailDisplay *display,
                 st->original_message_uid = g_strdup (current_uid);
             }
         }
+        st->message_key = get_current_message_key (display);
         g_hash_table_insert (s_states, display, st);
 
         if (verbose_logging) {
@@ -206,17 +211,9 @@ apply_translation_internal (EMailDisplay *display,
     /* Wrap the raw translation in a minimal HTML document with explicit
      * color-scheme: light so a dark desktop theme doesn't repaint the
      * mail dark via WebKit's UA stylesheet (see wrap_translated_for_webview).
-     * Cache stores the unwrapped translation; wrap is idempotent across
-     * cache hits. */
+     * The cache stores the unwrapped translation. */
     g_autofree gchar *wrapped = wrap_translated_for_webview (translated_html);
     e_web_view_load_string (E_WEB_VIEW (display), wrapped);
-
-    /* Cache the translation by message UID */
-    if (current_uid) {
-        g_hash_table_insert (s_translation_cache,
-                             g_strdup (current_uid),
-                             g_strdup (translated_html));
-    }
 
     if (verbose_logging) {
         g_message ("[translate] Applied translated content (%zu bytes raw, %zu bytes wrapped) to preview",
@@ -228,7 +225,9 @@ apply_translation_internal (EMailDisplay *display,
 /**
  * restore_original_internal:
  *
- * Restores the original message and removes the translation from cache.
+ * Restores the original message. The translation stays in the cache, marked
+ * as not shown, so the message opens in the original next time and pressing
+ * Translate again shows it without a new request (#9).
  */
 static void
 restore_original_internal (EMailDisplay *display,
@@ -236,16 +235,12 @@ restore_original_internal (EMailDisplay *display,
                            EShellView *shell_view)
 {
     ensure_state_table ();
-    ensure_translation_cache ();
     if (!display) return;
 
     DomState *st = g_hash_table_lookup (s_states, display);
     if (!st) return;
 
-    /* Remove cached translation so the message stays in original language */
-    if (st->original_message_uid) {
-        g_hash_table_remove (s_translation_cache, st->original_message_uid);
-    }
+    translate_cache_set_shown (st->message_key, NULL, FALSE);
 
     /* Force reload of the original message */
     if (st->original_part_list) {
@@ -278,6 +273,92 @@ is_translated_internal (EMailDisplay *display)
     return g_hash_table_contains (s_states, display);
 }
 
+/* ============================================================================
+ * SHOWING A TRANSLATION AGAIN WHEN THE USER RETURNS TO A MESSAGE (#9)
+ * ============================================================================ */
+
+#define WATCHED_DISPLAY_KEY "translate-dom-watched"
+#define PENDING_IDLE_KEY    "translate-dom-pending-idle"
+
+/* Runs once Evolution has started loading the newly selected message: when
+ * the message was left translated, show the stored translation instead (no
+ * request, no cost). Also starts watching the message's folder, so deleting
+ * the message deletes its translations. */
+static gboolean
+auto_apply_idle_cb (gpointer user_data)
+{
+    GWeakRef *ref = user_data;
+    g_autoptr(GObject) display_obj = g_weak_ref_get (ref);
+    EMailDisplay *display = display_obj ? E_MAIL_DISPLAY (display_obj) : NULL;
+
+    if (!display)
+        return G_SOURCE_REMOVE;
+
+    g_object_set_data (G_OBJECT (display), PENDING_IDLE_KEY, NULL);
+
+    EMailPartList *pl = e_mail_display_get_part_list (display);
+    if (!pl)
+        return G_SOURCE_REMOVE;
+
+    translate_cache_watch_folder (e_mail_part_list_get_folder (pl));
+
+    /* A new part list means Evolution is loading the original: any translated
+     * state of this display is stale now. */
+    ensure_state_table ();
+    g_hash_table_remove (s_states, display);
+
+    g_autofree gchar *key = get_current_message_key (display);
+    g_autofree gchar *html = translate_cache_lookup (key, NULL, TRUE);
+    if (html) {
+        g_message ("[translate] Showing stored translation of UID %s",
+                   e_mail_part_list_get_message_uid (pl));
+        show_translation_internal (display, html, FALSE);
+    }
+
+    return G_SOURCE_REMOVE;
+}
+
+static void
+weak_ref_free (gpointer data)
+{
+    g_weak_ref_clear (data);
+    g_free (data);
+}
+
+/* Evolution sets the part list and starts loading it right away; the idle runs
+ * after that, so our load replaces Evolution's. */
+static void
+schedule_auto_apply (EMailDisplay *display)
+{
+    if (g_object_get_data (G_OBJECT (display), PENDING_IDLE_KEY))
+        return;
+
+    GWeakRef *ref = g_new0 (GWeakRef, 1);
+    g_weak_ref_init (ref, display);
+    g_object_set_data (G_OBJECT (display), PENDING_IDLE_KEY, GINT_TO_POINTER (1));
+    g_idle_add_full (G_PRIORITY_DEFAULT_IDLE, auto_apply_idle_cb, ref, weak_ref_free);
+}
+
+static void
+on_part_list_notify (GObject *object, GParamSpec *pspec, gpointer user_data)
+{
+    schedule_auto_apply (E_MAIL_DISPLAY (object));
+}
+
+static void
+watch_display (EMailDisplay *display)
+{
+    if (!display || g_object_get_data (G_OBJECT (display), WATCHED_DISPLAY_KEY))
+        return;
+
+    g_object_set_data (G_OBJECT (display), WATCHED_DISPLAY_KEY, GINT_TO_POINTER (1));
+    g_signal_connect (display, "notify::part-list", G_CALLBACK (on_part_list_notify), NULL);
+
+    /* The message shown right now was loaded before we started watching. */
+    if (e_mail_display_get_part_list (display))
+        schedule_auto_apply (display);
+}
+
 /**
  * clear_if_message_changed_internal:
  *
@@ -288,6 +369,8 @@ clear_if_message_changed_internal (EMailDisplay *display)
 {
     ensure_state_table ();
     if (!display) return;
+
+    watch_display (display);
 
     DomState *existing_state = g_hash_table_lookup (s_states, display);
     if (!existing_state) return;
@@ -310,37 +393,102 @@ clear_if_message_changed_internal (EMailDisplay *display)
 /**
  * has_cached_translation_internal:
  *
- * Checks if the current message has a cached translation.
- * If so, applies it instantly and returns TRUE.
- * Called from the translate action to avoid redundant network requests.
+ * Checks if the current message has a stored translation made with the
+ * current provider, model and target language. If so, shows it instantly
+ * and returns TRUE. A different provider translates anew.
  */
 static gboolean
 has_cached_translation_internal (EMailDisplay *display)
 {
-    ensure_translation_cache ();
     if (!display) return FALSE;
 
-    const gchar *uid = get_current_uid (display);
-    if (!uid) return FALSE;
+    g_autofree gchar *key = get_current_message_key (display);
+    if (!key) return FALSE;
 
-    const gchar *cached = g_hash_table_lookup (s_translation_cache, uid);
+    g_autofree gchar *variant = translate_cache_current_variant ();
+    g_autofree gchar *cached = translate_cache_lookup (key, variant, FALSE);
     if (!cached) return FALSE;
 
-    g_message ("[translate] Applying cached translation for UID: %s", uid);
-    apply_translation_internal (display, cached, FALSE);
+    g_message ("[translate] Applying cached translation for UID: %s", get_current_uid (display));
+    translate_cache_set_shown (key, variant, TRUE);
+    show_translation_internal (display, cached, FALSE);
     return TRUE;
+}
+
+/* ============================================================================
+ * TRANSLATION REQUESTS
+ * ============================================================================ */
+
+struct _TranslateDomRequest {
+    GWeakRef display;
+    gchar *message_uid;
+    gchar *message_key;
+    gchar *variant;
+};
+
+static TranslateDomRequest *
+request_new (EMailDisplay *display)
+{
+    TranslateDomRequest *req = g_new0 (TranslateDomRequest, 1);
+
+    g_weak_ref_init (&req->display, display);
+    if (display) {
+        watch_display (display);
+        req->message_uid = g_strdup (get_current_uid (display));
+        req->message_key = get_current_message_key (display);
+    }
+    req->variant = translate_cache_current_variant ();
+    return req;
+}
+
+void
+translate_dom_request_finish (TranslateDomRequest *req,
+                              const gchar *translated_html)
+{
+    g_return_if_fail (req != NULL);
+
+    if (!translated_html)
+        return;
+
+    /* Stored under the message the request came from, even when the user
+     * has moved on: coming back shows it without paying again. */
+    if (req->message_key)
+        translate_cache_store (req->message_key, req->variant, translated_html);
+
+    g_autoptr(GObject) display_obj = g_weak_ref_get (&req->display);
+    EMailDisplay *display = display_obj ? E_MAIL_DISPLAY (display_obj) : NULL;
+    if (!display)
+        return;
+
+    if (g_strcmp0 (get_current_uid (display), req->message_uid) != 0) {
+        g_message ("[translate] Translation of UID %s finished after the message was left; stored, not shown",
+                   req->message_uid ? req->message_uid : "(none)");
+        return;
+    }
+
+    show_translation_internal (display, translated_html, TRUE);
+}
+
+void
+translate_dom_request_free (TranslateDomRequest *req)
+{
+    if (!req)
+        return;
+    g_weak_ref_clear (&req->display);
+    g_free (req->message_uid);
+    g_free (req->message_key);
+    g_free (req->variant);
+    g_free (req);
 }
 
 /* ============================================================================
  * PUBLIC API - SHELL VIEW VARIANTS
  * ============================================================================ */
 
-void
-translate_dom_apply_to_shell_view (EShellView *shell_view,
-                                   const gchar *translated_html)
+TranslateDomRequest *
+translate_dom_request_new (EShellView *shell_view)
 {
-    EMailDisplay *display = get_display_from_shell_view (shell_view);
-    apply_translation_internal (display, translated_html, TRUE);
+    return request_new (get_display_from_shell_view (shell_view));
 }
 
 void
@@ -375,12 +523,10 @@ translate_dom_apply_cached (EShellView *shell_view)
  * PUBLIC API - READER VARIANTS
  * ============================================================================ */
 
-void
-translate_dom_apply_to_reader (EMailReader *reader,
-                                const gchar *translated_html)
+TranslateDomRequest *
+translate_dom_request_new_reader (EMailReader *reader)
 {
-    EMailDisplay *display = get_display_from_reader (reader);
-    apply_translation_internal (display, translated_html, FALSE);
+    return request_new (get_display_from_reader (reader));
 }
 
 void
