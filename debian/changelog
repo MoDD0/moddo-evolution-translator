@@ -1,3 +1,26 @@
+moddo-evolution-translator (1.3.0-1) unstable; urgency=medium
+
+  * New providers:
+    - DeepL, Anthropic (Claude), OpenAI, OpenRouter and any
+      OpenAI-compatible endpoint (LM Studio, Ollama, vLLM, LiteLLM).
+    - API keys are stored in the desktop keyring (Secret Service:
+      GNOME Keyring, KWallet, KeePassXC), never in GSettings.
+    - Model picker loaded from the provider's API; editable system
+      prompt shared by all LLM providers, with "Reset to default".
+    - Failed translations show an error bar in Evolution.
+  * Compatibility:
+    - Builds on Evolution 3.62.1 / 3.62.2.
+    - The module now carries a RUNPATH to Evolution's private library
+      directory, so it loads regardless of module load order.
+  * Bug fixes:
+    - Helper scripts and GSettings schemas are taken from the install
+      prefix; stale copies in /usr/share no longer shadow them.
+    - Translated mail stays light under dark desktop themes even when
+      the mail ships its own dark-mode CSS or Evolution applies its
+      theme colours to the message view.
+
+ -- MoDD0 <139858927+MoDD0@users.noreply.github.com>  Sat, 19 Dec 2026 00:00:00 +0000
+
 moddo-evolution-translator (1.2.2-1) unstable; urgency=medium
 
   * Bug fixes:

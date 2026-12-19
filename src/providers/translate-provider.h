@@ -54,6 +54,8 @@ const gchar* translate_provider_get_name (TranslateProvider *self);
 
 /* Registry */
 void      translate_provider_register      (GType provider_type);
+/* Registers @provider_type under @id; the type must have a "provider-id" property */
+void      translate_provider_register_with_id (GType provider_type, const gchar *id);
 GObject*  translate_provider_new_by_id     (const gchar *id);
 gchar**   translate_provider_list_ids      (void); /* NULL-terminated list, free with g_strfreev */
 

@@ -28,12 +28,15 @@ list(APPEND SOURCES
 	providers/translate-provider-mymemory.c
 	providers/translate-provider-libre.h
 	providers/translate-provider-libre.c
+	providers/translate-provider-remote.h
+	providers/translate-provider-remote.c
 )
 
 add_library(translate-module MODULE ${SOURCES})
 
 target_compile_definitions(translate-module PRIVATE
 	G_LOG_DOMAIN=\"translate-module\"
+	TRANSLATE_HELPER_DIR=\"${CMAKE_INSTALL_FULL_DATADIR}/evolution-translate/translate\"
 )
 
 target_compile_options(translate-module PUBLIC
@@ -97,12 +100,14 @@ if(_PKG_LDFLAGS_OTHER)
     endif()
 endif()
 
-# Ensure no RPATH/RUNPATH is embedded to satisfy Debian lintian
+# RUNPATH to Evolution's private library directory, like Evolution's own
+# modules have. Without it the module finds libevolution-calendar.so etc. only
+# if another module happened to load them first; module load order follows the
+# directory listing, so the plugin failed at random after upgrades (B005).
 set_target_properties(translate-module PROPERTIES
-    SKIP_RPATH TRUE
-    BUILD_WITH_INSTALL_RPATH FALSE
-    INSTALL_RPATH ""
-    BUILD_RPATH ""
+    SKIP_BUILD_RPATH TRUE
+    INSTALL_RPATH "${EVOLUTION_PRIVLIB_DIR}"
+    INSTALL_RPATH_USE_LINK_PATH FALSE
 )
 
 install(TARGETS translate-module

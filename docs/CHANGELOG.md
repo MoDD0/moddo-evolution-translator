@@ -1,5 +1,42 @@
 # Changelog
 
+## 1.3.0 — LLM providers and DeepL
+- **New providers**: DeepL, Anthropic (Claude), OpenAI, OpenRouter, and any
+  OpenAI-compatible endpoint (LM Studio, Ollama, vLLM, LiteLLM …).
+  All text of a message is sent in one request and put back into the
+  original HTML, so the layout is preserved.
+- **Settings dialog**: per-provider API key, endpoint URL (custom provider),
+  model picker loaded from the provider's API (custom model IDs allowed), and
+  an editable system prompt shared by all LLM providers, with
+  "Reset to default". `{target}` is replaced with the target language.
+- **API keys in the desktop keyring**: stored through the same Secret
+  Service store Evolution uses for account passwords (GNOME Keyring,
+  KWallet, KeePassXC …), never in GSettings.
+- **Visible errors**: a failed translation (invalid key, unknown model,
+  unreachable endpoint) now shows an error bar in Evolution instead of
+  failing silently.
+- **Reliable long mails**: every text segment carries an id and answers are
+  matched by id. If a model merges or drops segments, the missing ones are
+  asked for again in a second request; anything still missing stays in the
+  original language instead of failing the whole translation.
+- **Evolution 3.62.1 / 3.62.2**: builds without changes; a rebuild is needed
+  after the `libcamel`/`libedataserver` soname bump.
+- **Fix**: the module now carries a RUNPATH to Evolution's private library
+  directory (`/usr/lib/evolution`). Before, it loaded only when another module
+  had pulled those libraries in first, so an Evolution upgrade that changed the
+  load order left the plugin unloaded.
+- **Fix**: translated mail could turn dark (and unreadable when the mail pins a
+  dark text colour) under dark desktop themes. Evolution gives the message
+  view its theme colours and some newsletters ship their own dark-mode CSS;
+  the translation view now keeps a light background in both cases. Mails that
+  are dark by design (inline styles) keep their look.
+- **Fix**: the plugin now runs the helper scripts from the prefix it was
+  installed to; older copies in `/usr/share` could shadow a newer
+  `make install` into `/usr/local`. `make install` also compiles the
+  GSettings schemas in its prefix.
+- New Python dependencies: `anthropic`, `openai`, `deepl`
+  (`evolution-translate-setup` installs them).
+
 ## 1.2.2 — Translated mail readable under dark desktop themes
 - **Dark-mode readability fix**: On systems running a dark GTK theme
   (KDE Breeze Dark, GNOME's dark preference, etc.), translated mails used

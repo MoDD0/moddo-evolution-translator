@@ -14,8 +14,8 @@ Supported providers:
   - google: Google Translate (free, no API key)
   - mymemory: MyMemory Translator (free, no API key, 500 chars/request limit)
   - libre: LibreTranslate (free, no API key if using public instance)
-  - microsoft: Microsoft Translator (requires API key)
-  - deepl: DeepL Translator (requires API key)
+  - deepl: DeepL (API key, official deepl SDK)
+  - anthropic, openai, openrouter, custom: LLM translation (see remote_providers.py)
 """
 
 import argparse
@@ -23,6 +23,8 @@ import os
 import sys
 import json
 from typing import Optional
+
+from remote_providers import REMOTE_PROVIDERS, list_models, translate_remote
 
 # Debug logging support
 DEBUG_MODE = False
@@ -186,6 +188,15 @@ def translate_online(
     """
     import time
 
+    if provider in REMOTE_PROVIDERS:
+        if not text or not text.strip():
+            return {"translated": text}
+        source_lang = detect_language(text, is_html)
+        if source_lang == target_lang:
+            debug_log("Source and target languages are the same, returning input")
+            return {"translated": text}
+        return translate_remote(text, target_lang, provider, is_html, log=debug_log)
+
     try:
         from deep_translator import GoogleTranslator, MyMemoryTranslator, LibreTranslator
         from deep_translator.exceptions import (
@@ -340,14 +351,20 @@ def main():
 
     parser = argparse.ArgumentParser(description="Online translation runner using deep-translator")
     parser.add_argument("--target", default="en", help="Target language code (ISO 639-1)")
-    parser.add_argument("--provider", default="google", help="Translation provider (google, mymemory, libre)")
+    parser.add_argument("--provider", default="google", help="Translation provider (google, mymemory, libre, deepl, anthropic, openai, openrouter, custom)")
     parser.add_argument("--html", dest="is_html", action="store_true", help="Input is HTML")
     parser.add_argument("--text", dest="is_html", action="store_false", help="Input is plain text")
     parser.add_argument("--debug", action="store_true", help="Enable debug logging")
     parser.add_argument("--api-key", help="API key for providers that require it")
+    parser.add_argument("--list-models", action="store_true",
+                        help="Print the provider's models as JSON and exit (LLM providers)")
     parser.set_defaults(is_html=False)
 
     args = parser.parse_args()
+
+    if args.list_models:
+        print(json.dumps(list_models(args.provider)))
+        return 0
 
     DEBUG_MODE = args.debug
 

@@ -16,6 +16,32 @@
       <summary>Preserve message formatting</summary>
       <description>Whether to attempt HTML-structure preserving translation.</description>
     </key>
+    <key name="anthropic-model" type="s">
+      <default>'claude-haiku-5-5'</default>
+      <summary>Anthropic model</summary>
+    </key>
+    <key name="openai-model" type="s">
+      <default>'gpt-5.6-luna'</default>
+      <summary>OpenAI model</summary>
+    </key>
+    <key name="openrouter-model" type="s">
+      <default>'anthropic/claude-haiku-5.5'</default>
+      <summary>OpenRouter model</summary>
+    </key>
+    <key name="custom-model" type="s">
+      <default>''</default>
+      <summary>Model of the custom OpenAI-compatible endpoint</summary>
+    </key>
+    <key name="custom-base-url" type="s">
+      <default>'http://localhost:1234/v1'</default>
+      <summary>Base URL of the custom OpenAI-compatible endpoint</summary>
+      <description>For example http://localhost:1234/v1 (LM Studio) or http://localhost:11434/v1 (Ollama).</description>
+    </key>
+    <key name="llm-system-prompt" type="s">
+      <default>'You are a professional translator of e-mail messages. Translate the text into {target}.\n\nRules:\n- Translate naturally and idiomatically, not word for word. Keep the meaning, tone and level of formality of the original.\n- Do not translate URLs, e-mail addresses, code, file names, product names or brand names.\n- Keep names of people and companies, numbers, dates and amounts as they are.\n- Leave text that is already in {target} unchanged.'</default>
+      <summary>System prompt for LLM providers</summary>
+      <description>Instructions for the LLM translators. {target} is replaced with the target language. API keys are not stored here but in the desktop keyring.</description>
+    </key>
     <key name="translate-shortcut" type="s">
       <default>'&lt;Alt&gt;&lt;Shift&gt;T'</default>
       <summary>Keyboard shortcut for Translate Message action</summary>

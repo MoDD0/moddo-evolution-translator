@@ -109,21 +109,46 @@ get_current_uid (EMailDisplay *display)
 static gchar *
 wrap_translated_for_webview (const gchar *html)
 {
+    /* Many newsletters carry their own dark-mode CSS: @media (prefers-color-scheme:
+     * dark) rules or `color-scheme: light dark`. Those rules come after our <style>
+     * and won, so under a dark desktop theme the translation switched to the mail's
+     * dark variant (unreadable when the mail also pins a dark text colour, B006).
+     * Disable the dark media queries (an unknown value never matches) and force the
+     * light scheme with !important. Mails that are dark by design (inline styles)
+     * keep their look. */
+    static GRegex *dark_query = NULL;
+    if (g_once_init_enter (&dark_query)) {
+        GRegex *re = g_regex_new ("prefers-color-scheme\\s*:\\s*dark",
+                                  G_REGEX_CASELESS | G_REGEX_OPTIMIZE, 0, NULL);
+        g_once_init_leave (&dark_query, re);
+    }
+    g_autofree gchar *light_only = html && dark_query
+        ? g_regex_replace_literal (dark_query, html, -1, 0,
+                                   "prefers-color-scheme: no-dark-in-translation", 0, NULL)
+        : NULL;
+
     return g_strdup_printf (
         "<!DOCTYPE html>\n"
         "<html>\n"
         "<head>\n"
         "<meta charset=\"utf-8\">\n"
-        "<meta name=\"color-scheme\" content=\"light\">\n"
+        "<meta name=\"color-scheme\" content=\"only light\">\n"
         "<style>\n"
-        ":root { color-scheme: light; }\n"
+        ":root { color-scheme: only light !important; }\n"
         "html, body { background: #ffffff; color: #000000; }\n"
+        /* e-web-view.js gives a top-level <body> without a class attribute
+         * the theme classes below, whose rules carry the desktop theme
+         * colours (dark under a dark theme) and beat the plain `body` rule
+         * on specificity (B006). Win them back with body.<class>; a mail's
+         * own inline body style still wins over this. */
+        "body.-e-web-view-background-color { background-color: #ffffff; color-scheme: only light; }\n"
+        "body.-e-web-view-text-color { color: #000000; }\n"
         "body { padding: 8px; }\n"
         "</style>\n"
         "</head>\n"
         "<body>%s</body>\n"
         "</html>",
-        html ? html : "");
+        light_only ? light_only : (html ? html : ""));
 }
 
 /**

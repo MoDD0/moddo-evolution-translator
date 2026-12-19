@@ -146,69 +146,14 @@ tp_argos_translate_async (gpointer              self,
     g_return_if_fail (target_lang != NULL);
     GTask *task = g_task_new (self, cancellable, callback, user_data);
 
-    /* Build helper command */
-    const gchar *helper_env = g_getenv ("TRANSLATE_HELPER_PATH");
-    const gchar *python_env = g_getenv ("TRANSLATE_PYTHON_BIN");
-
-    g_autofree gchar *helper_usr = NULL;
-    g_autofree gchar *helper_local = NULL;
-    g_autofree gchar *helper_choice = NULL;
-
-    g_autofree gchar *python_usr = NULL;
-    g_autofree gchar *python_usr3 = NULL;
-    g_autofree gchar *python_local = NULL;
-    const gchar *python = NULL;
-    const gchar *helper_path = NULL;
-
-    /* Preferred helper path order:
-     * 1) TRANSLATE_HELPER_PATH (if set)
-     * 2) /usr/share/evolution-translate/translate/translate_runner.py (installed)
-     * 3) ~/.local/lib/evolution-translate/translate/translate_runner.py (developer)
-     */
-    if (helper_env && *helper_env) {
-        helper_path = helper_env;
-    } else {
-        /* Prefer new data install location (architecture-independent) */
-        helper_usr = g_build_filename ("/usr", "share", "evolution-translate", "translate", "translate_runner.py", NULL);
-        if (g_file_test (helper_usr, G_FILE_TEST_EXISTS)) {
-            helper_choice = g_steal_pointer (&helper_usr);
-        } else {
-            /* Developer/user-local location */
-            const gchar *home = g_get_home_dir ();
-            helper_local = g_build_filename (home, ".local", "lib", "evolution-translate", "translate", "translate_runner.py", NULL);
-            if (g_file_test (helper_local, G_FILE_TEST_EXISTS)) {
-                helper_choice = g_steal_pointer (&helper_local);
-            }
-        }
-
-        if (helper_choice) {
-            helper_path = helper_choice;
-        } else {
-            g_task_return_new_error (task, G_SPAWN_ERROR, G_SPAWN_ERROR_FAILED,
-                                     "Translate helper not found. Set TRANSLATE_HELPER_PATH or run 'evolution-translate-setup'.");
-            g_object_unref (task);
-            return;
-        }
-    }
-
-    /* Preferred python order:
-     * 1) TRANSLATE_PYTHON_BIN (if set)
-     * 2) ~/.local/lib/evolution-translate/venv/bin/python (user venv)
-     */
-    if (python_env && *python_env) {
-        python = python_env;
-    } else {
-        /* User-level venv location */
-        const gchar *home = g_get_home_dir ();
-        python_local = g_build_filename (home, ".local", "lib", "evolution-translate", "venv", "bin", "python", NULL);
-        if (g_file_test (python_local, G_FILE_TEST_IS_EXECUTABLE)) {
-            python = python_local;
-        } else {
-            g_task_return_new_error (task, G_SPAWN_ERROR, G_SPAWN_ERROR_FAILED,
-                                     "Python environment not found. Set TRANSLATE_PYTHON_BIN or run 'evolution-translate-setup'.");
-            g_object_unref (task);
-            return;
-        }
+    /* Locate helper script and venv python (shared lookup order, see translate-utils.c) */
+    g_autoptr(GError) lookup_error = NULL;
+    g_autofree gchar *helper_path = translate_utils_find_helper ("translate_runner.py", &lookup_error);
+    g_autofree gchar *python = helper_path ? translate_utils_find_python (&lookup_error) : NULL;
+    if (!helper_path || !python) {
+        g_task_return_error (task, g_steal_pointer (&lookup_error));
+        g_object_unref (task);
+        return;
     }
 
     g_debug ("[argos] Using helper: %s", helper_path);

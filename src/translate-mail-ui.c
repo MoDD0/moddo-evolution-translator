@@ -18,6 +18,8 @@
 #include <gtk/gtk.h>
 #include <shell/e-shell-view.h>
 #include <shell/e-shell-window.h>
+#include <shell/e-shell-content.h>
+#include <e-util/e-util.h>
 
 #include <mail/e-mail-reader.h>
 #include <mail/e-mail-view.h>
@@ -52,6 +54,12 @@ on_translate_finished (GObject      *source_object,
 
     if (!translate_provider_translate_finish (provider, res, &translated, &error)) {
         g_warning ("Translate failed: %s", error ? error->message : "unknown error");
+        if (!g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CANCELLED)) {
+            EShellContent *shell_content = e_shell_view_get_shell_content (shell_view);
+            e_alert_submit (E_ALERT_SINK (shell_content), "system:generic-error",
+                            _("Translation failed"),
+                            error ? error->message : _("Unknown error"), NULL);
+        }
         return;
     }
 

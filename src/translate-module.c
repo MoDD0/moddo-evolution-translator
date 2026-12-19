@@ -28,6 +28,7 @@
 #include "providers/translate-provider-google.h"
 #include "providers/translate-provider-mymemory.h"
 #include "providers/translate-provider-libre.h"
+#include "providers/translate-provider-remote.h"
 #include "providers/translate-provider.h"
 
 /* Module Entry Points */
@@ -55,8 +56,14 @@ e_module_load (GTypeModule *type_module)
 	translate_provider_libre_type_register (type_module);
 	translate_provider_register (TRANSLATE_TYPE_PROVIDER_LIBRE);
 
+	/* Register remote providers (LLMs + DeepL, one type for all IDs) */
+	translate_provider_remote_type_register (type_module);
+	translate_provider_remote_register_all ();
+
 	/* Log a message so automated checks can verify the module loaded */
-	g_message ("[translate] Module loaded with %d providers", 4);
+	gchar **provider_ids = translate_provider_list_ids ();
+	g_message ("[translate] Module loaded with %u providers", provider_ids ? g_strv_length (provider_ids) : 0);
+	g_strfreev (provider_ids);
 }
 
 G_MODULE_EXPORT void

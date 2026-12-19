@@ -1,6 +1,6 @@
 # Moddo Evolution Translator
 
-**Offline email translation for GNOME Evolution using ArgosTranslate**
+**Email translation for GNOME Evolution — offline with ArgosTranslate, or with DeepL and LLMs (Claude, OpenAI, OpenRouter, your own endpoint)**
 
 [![Latest release](https://img.shields.io/github/v/release/MoDD0/moddo-evolution-translator?label=latest%20release&color=blue)](https://github.com/MoDD0/moddo-evolution-translator/releases/latest)
 [![Release date](https://img.shields.io/github/release-date/MoDD0/moddo-evolution-translator?color=blue)](https://github.com/MoDD0/moddo-evolution-translator/releases/latest)
@@ -8,23 +8,25 @@
 [![License](https://img.shields.io/badge/license-LGPL--2.1%2B-green.svg)](#license)
 [![Documentation](https://img.shields.io/badge/docs-complete-brightgreen.svg)](docs/USER_GUIDE.md)
 
-> 🆕 **Latest: v1.2.2** — Dark-mode readability fix: translated mails no longer flip to a dark background under dark GTK themes (KDE Breeze Dark, GNOME dark preference). Previous release (v1.2.1) verified the plugin on **GNOME Evolution 3.60.1** and added optional CPU quantization (`ARGOS_COMPUTE_TYPE=int8`).
+> 🆕 **Latest: v1.3.0** — New providers: **DeepL, Anthropic (Claude), OpenAI, OpenRouter** and any **OpenAI-compatible endpoint** (LM Studio, Ollama, vLLM …). API keys live in your desktop keyring, the model list comes from the provider, and the LLM system prompt is editable. Also builds on **Evolution 3.62** and keeps translated mail readable under dark themes.
 > See the [release notes](https://github.com/MoDD0/moddo-evolution-translator/releases/latest) or the full [CHANGELOG](docs/CHANGELOG.md).
 
-> **Tested on Manjaro Linux with GNOME Evolution 3.58.3 and 3.60.1.**
+> **Tested on Manjaro Linux with GNOME Evolution 3.58.3, 3.60.1 and 3.62.2.**
 > Originally forked from [costantinoai/evolution-mail-translate](https://github.com/costantinoai/evolution-mail-translate),
 > extended and maintained independently. Compatibility with Evolution ≥ 3.56's new EUIManager API
 > was the original motivation — see [Changes from upstream](#changes-from-upstream).
 
 ## Overview
 
-This Evolution extension adds instant, privacy-preserving email translation directly within GNOME Evolution. Translate foreign language emails to your preferred language with a single click—all processing happens locally on your machine with no data ever leaving your computer.
+This Evolution extension adds one-click email translation directly within GNOME Evolution. By default all processing happens locally on your machine (ArgosTranslate) and no data leaves your computer. If you prefer higher quality, you can switch to DeepL or a large language model with your own API key — or point it at a local LLM server.
 
 ## Key Features
 
 - **One-Click Translation**: Translate emails directly from the toolbar, menu, or keyboard shortcut
 - **Toggle back instantly**: Press the shortcut (or click the toolbar button) again to restore the original
-- **100% Offline & Private**: Uses local translation models (ArgosTranslate), no internet required, no data transmitted
+- **Offline by default**: Uses local translation models (ArgosTranslate), no internet required, no data transmitted
+- **DeepL and LLM providers**: DeepL, Anthropic (Claude), OpenAI, OpenRouter, or any OpenAI-compatible endpoint (LM Studio, Ollama, vLLM, LiteLLM)
+- **Keys in your keyring**: API keys are stored in the desktop keyring (GNOME Keyring, KWallet, KeePassXC), never in plain settings
 - **Toolbar button**: Translate icon appears next to Reply/Forward in the mail toolbar
 - **Custom keyboard shortcut**: Default `Alt+Shift+T`, fully configurable in Translate Settings
 - **Install-on-Demand**: Automatically downloads missing translation models as needed
@@ -40,7 +42,7 @@ This Evolution extension adds instant, privacy-preserving email translation dire
 > **No prebuilt packages yet.** All distros currently install via build-from-source.
 > Prebuilt `.deb` and an AUR package are on the roadmap (alongside our v1.5 release).
 > If you want a `.deb` locally, run `cd build && cpack -G DEB` after the build step
-> below — it'll produce `moddo-evolution-translator_1.2.2-1_<arch>.deb` you can
+> below — it'll produce `moddo-evolution-translator_1.3.0-1_<arch>.deb` you can
 > `apt install ./...`.
 
 #### Ubuntu / Debian
@@ -115,7 +117,10 @@ See **[USER_GUIDE.md](docs/USER_GUIDE.md)** for complete usage documentation.
 Open “Translate Settings” via **Edit → Translate Settings**.
 
 - **Target language**: Choose your default translation target
-- **Provider**: Argos Translate (offline) or Google Translate (online)
+- **Provider**: Argos Translate (offline), DeepL, Anthropic, OpenAI, OpenRouter, a custom OpenAI-compatible endpoint, or the free online services (Google, LibreTranslate, MyMemory)
+- **API key**: Per provider, saved to the desktop keyring through Evolution's own secret store
+- **Model**: Picked from the list the provider's API returns; any model ID can be typed in
+- **System prompt**: One editable prompt shared by all LLM providers (`{target}` becomes the target language), with **Reset to default**
 - **Translate shortcut**: Customize the keyboard shortcut (default: `Alt+Shift+T`). Takes effect after restarting Evolution.
 - **Install models on demand**: If enabled, missing Argos models are downloaded automatically the first time a pair is needed
 - **Python venv**: Create and manage your per-user venv with `evolution-translate-setup` (installs Python deps and optionally models)
@@ -129,10 +134,11 @@ Tip: You can also set environment variables for development overrides:
 
 ## Security & Privacy
 
-- **No Data Transmission**: All translation happens locally; message content never leaves your machine
+- **Offline by default**: With Argos Translate, translation happens locally and message content never leaves your machine
+- **Online providers are opt-in**: DeepL, LLM providers and the free online services send the message text to that provider; a local OpenAI-compatible endpoint (LM Studio, Ollama) keeps it on your machine
 - **Body Only**: Only email body is processed; headers, addresses, and attachments are never touched
-- **Open Source Models**: Uses transparent, auditable open-source translation models
-- **No API Keys**: No accounts, no tracking, no telemetry
+- **Keys in the keyring**: API keys are stored in the desktop keyring, not in GSettings; they reach the helper process through its environment, never on the command line
+- **No tracking**: No accounts of ours, no telemetry
 
 ## Requirements
 

@@ -82,6 +82,16 @@ translate_provider_register (GType provider_type)
     g_object_unref (obj);
 }
 
+void
+translate_provider_register_with_id (GType provider_type, const gchar *id)
+{
+    g_return_if_fail (id && *id);
+    if (!provider_registry)
+        provider_registry = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+    g_hash_table_replace (provider_registry, g_strdup (id), (gpointer)provider_type);
+    g_debug ("Registered translate provider: %s", id);
+}
+
 GObject*
 translate_provider_new_by_id (const gchar *id)
 {
@@ -90,6 +100,13 @@ translate_provider_new_by_id (const gchar *id)
     GType t = (GType)g_hash_table_lookup (provider_registry, id);
     if (!t)
         return NULL;
+
+    /* Types serving several IDs take the ID as a construct property */
+    GObjectClass *klass = g_type_class_ref (t);
+    gboolean has_id_prop = g_object_class_find_property (klass, "provider-id") != NULL;
+    g_type_class_unref (klass);
+    if (has_id_prop)
+        return g_object_new (t, "provider-id", id, NULL);
     return g_object_new (t, NULL);
 }
 
